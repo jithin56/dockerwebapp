@@ -35,7 +35,7 @@ steps:
     mavenAuthenticateFeed: false
     effectivePomSkip: false
     sonarQubeRunAnalysis: true
-    sqMavenPluginVersionChoice: 'pom'
+    sqMavenPluginVersionChoice: 'latest'
 - task: SonarQubeAnalyze@9
   inputs:
     jdkversion: 'JAVA_HOME_21_X64'
