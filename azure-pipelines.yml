@@ -128,6 +128,6 @@ steps:
     TomcatUrl: 'http://20.84.68.19:8080'
     Username: 'tomcat'
     Password: 'admin@123'
-    Warfile: 'target/vprofile56-v4.war'
+    Warfile: 'target/vprofile-v2.war'
     Context: '/'
     ServerVersion: '7OrAbove'
