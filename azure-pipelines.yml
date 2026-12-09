@@ -1,0 +1,133 @@
+# Starter pipeline
+# Start with a minimal pipeline that you can customize to build and deploy your code.
+# Add steps that build, run tests, deploy, and more:
+# https://aka.ms/yaml
+
+trigger:
+- master
+
+pool:
+  name: new-pool
+
+steps:
+- task: SonarQubePrepare@9
+  inputs:
+    SonarQube: 'sonarqube'
+    scannerMode: 'other'
+    extraProperties: |
+      sonar.projectKey=myproject
+      sonar.projectName=myproject
+
+- task: JavaToolInstaller@1
+  inputs:
+    versionSpec: '21'
+    jdkArchitectureOption: 'x64'
+    jdkSourceOption: 'PreInstalled'
+
+- task: Maven@4
+  inputs:
+    mavenPomFile: 'pom.xml'
+    goals: 'clean package'
+    publishJUnitResults: true
+    testResultsFiles: '**/surefire-reports/TEST-*.xml'
+    javaHomeOption: 'JDKVersion'
+    mavenVersionOption: 'Default'
+    mavenAuthenticateFeed: false
+    effectivePomSkip: false
+    sonarQubeRunAnalysis: true
+    sqMavenPluginVersionChoice: 'pom'
+- task: SonarQubeAnalyze@9
+  inputs:
+    jdkversion: 'JAVA_HOME_21_X64'
+
+- task: SonarQubePublish@9
+  inputs:
+    pollingTimeoutSec: '300'
+
+- script: |
+    ls -la $(Build.SourcesDirectory)/target
+    ls -la $(Build.SourcesDirectory)/Docker-db
+  displayName: Verify WAR and DB files
+
+- task: Docker@2
+  displayName: Build web app image
+  inputs:
+    containerRegistry: 'docker'
+    repository: 'jithin56/webapp'
+    command: 'build'
+    Dockerfile: '$(Build.SourcesDirectory)/Docker-app/Dockerfile'
+    buildContext: '$(Build.SourcesDirectory)'      # root, so target/ is visible
+    tags: |
+      $(Build.BuildId)
+      latest
+
+- task: Docker@2
+  displayName: Build DB image
+  inputs:
+    containerRegistry: 'docker'
+    repository: 'jithin56/webdb'
+    command: 'build'
+    Dockerfile: '$(Build.SourcesDirectory)/Docker-db/Dockerfile'
+    buildContext: '$(Build.SourcesDirectory)/Docker-db'   # folder containing db_backup.sql
+    tags: |
+      $(Build.BuildId)
+      latest
+
+- script: |
+    mkdir -p $(Build.ArtifactStagingDirectory)/trivy
+    trivy image --no-progress --exit-code 0 \
+      --severity HIGH,CRITICAL --ignore-unfixed \
+      --output $(Build.ArtifactStagingDirectory)/trivy/webapp.txt \
+      jithin56/webapp:$(Build.BuildId)
+  displayName: Trivy gate - webapp
+
+- script: |
+    trivy image --no-progress --exit-code 0 \
+      --severity HIGH,CRITICAL --ignore-unfixed \
+      --output $(Build.ArtifactStagingDirectory)/trivy/webdb.txt \
+      jithin56/webdb:$(Build.BuildId)
+  displayName: Trivy gate - webdb
+  condition: succeededOrFailed()
+
+- task: PublishBuildArtifacts@1
+  condition: always()
+  inputs:
+    PathtoPublish: '$(Build.ArtifactStagingDirectory)/trivy'
+    ArtifactName: 'trivy-reports'
+
+- task: Docker@2
+  displayName: Push web app image
+  inputs:
+    containerRegistry: 'docker'
+    repository: 'jithin56/webapp'
+    command: 'push'
+    Dockerfile: '$(Build.SourcesDirectory)/Docker-app/Dockerfile'
+    buildContext: '$(Build.SourcesDirectory)'      # root, so target/ is visible
+    tags: |
+      $(Build.BuildId)
+      latest
+
+- task: Docker@2
+  displayName: Push DB image
+  inputs:
+    containerRegistry: 'docker'
+    repository: 'jithin56/webdb'
+    command: 'push'
+    Dockerfile: '$(Build.SourcesDirectory)/Docker-db/Dockerfile'
+    buildContext: '$(Build.SourcesDirectory)/Docker-db'   # folder containing db_backup.sql
+    tags: |
+      $(Build.BuildId)
+      latest
+
+- task: NodeTaskRunnerInstaller@0
+  inputs:
+    nodeVersion: '6'
+
+- task: TomcatDeployment@1
+  inputs:
+    TomcatUrl: 'http://20.84.68.19:8080'
+    Username: 'tomcat'
+    Password: 'admin@123'
+    Warfile: 'target/vprofile56-v4.war'
+    Context: '/'
+    ServerVersion: '7OrAbove'
